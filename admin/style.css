@@ -94,7 +94,7 @@ button:disabled { opacity: 0.55; cursor: default; }
 .list-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
 .list-head h2 { margin: 0; }
 .count { color: var(--muted); font-weight: 400; font-size: 0.9rem; margin-left: 4px; }
-.list-tools { display: flex; gap: 8px; align-items: center; flex: 0 1 360px; }
+.list-tools { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex: 0 1 360px; }
 
 .qr-list { list-style: none; margin: 8px 0 0; padding: 0; }
 .qr { display: flex; gap: 16px; padding: 16px 0; border-top: 1px solid var(--line); }
@@ -141,5 +141,25 @@ footer { max-width: 980px; margin: 0 auto; padding: 8px 20px 40px; color: var(--
   .thumb { width: 56px; height: 56px; }
   .k { width: auto; }
   .kv { flex-wrap: wrap; gap: 2px 8px; }
-  .create button { width: 100%; }
+  .create > button { width: 100%; }
+  .acct { align-items: flex-start; }
 }
+
+/* 계정 관리 */
+.pw-row { display: flex; gap: 6px; }
+.pw-row input { flex: 1; min-width: 0; }
+.pw-row button { flex: none; }
+.acct-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.acct { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.acct:first-child { border-top: 0; }
+.acct-body { display: grid; gap: 2px; min-width: 0; }
+.acct-body p { margin: 0; }
+.acct .actions { margin-top: 0 !important; }
+.me { color: var(--muted); font-weight: 400; }
+button.danger, .btn.danger { color: var(--err); border-color: #e7b9b9; }
+.pw-block { display: grid; gap: 4px; margin-top: 8px; padding: 10px 12px; background: #f6f8fa; border-radius: 8px; }
+.pw-block p { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0; }
+.pw-block .pw { font-size: 1.05rem; letter-spacing: 0.04em; }
+.rotate { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 14px; }
+.rotate summary { cursor: pointer; font-weight: 600; }
+.steps { padding-left: 1.3em; margin: 10px 0; display: grid; gap: 4px; }

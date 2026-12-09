@@ -32,8 +32,19 @@ if str(PROJECT) not in sys.path:
 
 from qrtool.devserver import QuietServer  # noqa: E402
 
-WORKFLOW_TITLES = {"qr-create.yml": "새 QR 발급", "qr-update.yml": "목적지 변경", "deploy.yml": "사이트 재배포"}
-APPLY_JOB = {"qr-create.yml": "QR 발급·저장", "qr-update.yml": "목적지 변경·저장", "deploy.yml": "데이터 검사·README 목록 맞추기"}
+WORKFLOW_TITLES = {
+    "qr-create.yml": "새 QR 발급",
+    "qr-update.yml": "목적지 변경",
+    "deploy.yml": "사이트 재배포",
+    "account.yml": "관리 페이지 계정 저장",
+}
+APPLY_JOB = {
+    "qr-create.yml": "QR 발급·저장",
+    "qr-update.yml": "목적지 변경·저장",
+    "deploy.yml": "데이터 검사·README 목록 맞추기",
+    "account.yml": "계정 파일 저장",
+}
+COMMAND = {"qr-create.yml": ["create"], "qr-update.yml": ["update"], "deploy.yml": ["sync"], "account.yml": ["account", "apply"]}
 
 
 def _now() -> str:
@@ -50,6 +61,7 @@ class MockGitHub:
     def __init__(self, *, slug: str, token: str, origin: Path, site: Path, base_url: str, step_delay: float = 0.6):
         self.slug = slug
         self.token = token
+        self.tokens = {token}  # 유효한 토큰들(토큰 교체 시험: 새 토큰을 미리 넣어 둔다)
         self.origin = origin  # 원격(bare) 저장소. 실행마다 새로 클론한다(워크플로의 checkout 역할)
         self.site = site
         self.base_url = base_url
@@ -92,22 +104,29 @@ class MockGitHub:
             def do_OPTIONS(self):
                 self._json(204)
 
-            def _authorized(self):
-                if self.headers.get("Authorization") != f"Bearer {mock.token}":
+            def _authorized(self, public_read=False):
+                auth = self.headers.get("Authorization")
+                if auth is None and public_read:  # 공개 저장소: 토큰 없이 읽기 가능
+                    return True
+                if auth is None or not auth.startswith("Bearer ") or auth[7:] not in mock.tokens:
                     self._json(401, {"message": "Bad credentials"})
                     return False
                 return True
 
             def do_GET(self):
-                if self._authorized():
+                if self._authorized(public_read=True):
                     mock.handle(self, "GET", None)
 
             def do_POST(self):
                 if self.path == "/__mock__/control":  # 시험 조작(로컬 전용): 토큰 취소, 실패 재현
                     length = int(self.headers.get("Content-Length") or 0)
                     ctl = json.loads(self.rfile.read(length) or b"{}")
-                    if ctl.get("revoke_token"):
-                        mock.token = "revoked-" + secrets.token_hex(8)
+                    if ctl.get("revoke_token") is True:
+                        mock.tokens.clear()
+                    elif ctl.get("revoke_token"):
+                        mock.tokens.discard(ctl["revoke_token"])
+                    if ctl.get("add_token"):
+                        mock.tokens.add(ctl["add_token"])
                     if "force_code" in ctl:
                         mock.force_code = ctl["force_code"]
                     return self._json(204)
@@ -144,6 +163,11 @@ class MockGitHub:
                                  "workflows": [{"path": f".github/workflows/{w}", "name": t} for w, t in WORKFLOW_TITLES.items()]})
         if method == "GET" and rest == "/contents/data":
             return h._json(200, [{"type": "dir", "name": "links", "path": "data/links"}])
+        if method == "GET" and rest.split("?")[0] == "/contents/admin/accounts.json":
+            text = self._origin_file("admin/accounts.json")
+            if text is None:
+                return h._json(404, {"message": "Not Found"})
+            return h._json(200, raw=text, ctype="application/vnd.github.raw+json; charset=utf-8")
         m = re.fullmatch(r"/contents/(data/links(?:/[^/]+)?)", rest)
         if method == "GET" and m:
             return self._contents(h, m.group(1))
@@ -167,6 +191,11 @@ class MockGitHub:
         if method == "GET" and m:
             return h._json(200, self.annotations.get(int(m.group(1)), []))
         return h._json(404, {"message": "Not Found"})
+
+    def _origin_file(self, path: str) -> str | None:
+        proc = subprocess.run(["git", "--git-dir", str(self.origin), "show", f"main:{path}"],
+                              capture_output=True, text=True, encoding="utf-8")
+        return proc.stdout if proc.returncode == 0 else None
 
     def _origin_files(self) -> dict[str, str]:
         g = ["git", "--git-dir", str(self.origin)]
@@ -237,6 +266,8 @@ class MockGitHub:
         if workflow == "qr-update.yml":
             env["QR_INPUT_CODE"] = self.force_code or inputs.get("code", "")
             self.force_code = None
+        if workflow == "account.yml":
+            env["QR_INPUT_CHANGE"] = inputs.get("change", "")
         env["QR_INPUT_DESTINATION"] = inputs.get("destination", "")
         env["QR_INPUT_ADMIN_REQUEST"] = inputs.get("admin_request", "")
         return env
@@ -247,7 +278,7 @@ class MockGitHub:
         apply = self._job(run["id"], APPLY_JOB[workflow], run["id"] * 10 + 1)
         env = self._env(run["id"], inputs, workflow)
         time.sleep(self.step_delay)
-        cmd = {"qr-create.yml": ["create"], "qr-update.yml": ["update"], "deploy.yml": ["sync"]}[workflow]
+        cmd = COMMAND[workflow]
         checkout = Path(tempfile.mkdtemp(prefix=f"mock-run-{run['id']}-"))
         subprocess.run(["git", "clone", "--quiet", "-b", "main", str(self.origin), str(checkout)], check=True, capture_output=True)
         proc = subprocess.run([sys.executable, "-m", "qrtool", *cmd], cwd=checkout, env=env,
@@ -331,12 +362,15 @@ def main():
     server, host = serve_in_thread(site, "/q/", port=args.port)
     base_url = host + "/q"
     mock = MockGitHub(slug=slug, token=token, origin=origin, site=site, base_url=base_url)
+    spare = "github_pat_LOCALSPARE_" + secrets.token_hex(16)  # 토큰 교체 시험용(이 모의 서버에서만 유효)
+    mock.tokens.add(spare)
     api = mock.start()
     subprocess.run([sys.executable, "-m", "qrtool", "--root", str(work), "build", "--out", str(base / "_first"),
                     "--repo", slug, "--api-url", api, "--base-url", base_url], check=True, capture_output=True)
     _replace_tree(base / "_first", site)
     Path(args.info).write_text(
-        json.dumps({"admin": f"{base_url}/admin/", "api": api, "id": "tester", "password": password, "origin": str(origin)},
+        json.dumps({"admin": f"{base_url}/admin/", "api": api, "id": "tester", "password": password, "origin": str(origin),
+                    "old_token": token, "spare_token": spare},
                    ensure_ascii=False, indent=2),
         encoding="utf-8",
     )

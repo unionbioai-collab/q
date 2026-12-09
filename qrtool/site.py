@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import accounts, qrimage, store
-from .config import QR_DIR, README, WORKFLOW_CREATE, WORKFLOW_DEPLOY, WORKFLOW_UPDATE
+from .config import QR_DIR, README, WORKFLOW_ACCOUNT, WORKFLOW_CREATE, WORKFLOW_DEPLOY, WORKFLOW_UPDATE
 from .errors import UserError
 from .render import Repo, index_html, not_found_html, readme, redirect_html
 from .store import Entry
@@ -148,7 +148,12 @@ def build_admin(root: Path, out: Path, *, repo: Repo, base_url: str | None, api_
         "apiBase": api_url,
         "siteUrl": base_url.rstrip("/") + "/" if base_url else None,
         "guideUrl": repo.blob("docs/운영안내.md"),
-        "workflows": {"create": WORKFLOW_CREATE, "update": WORKFLOW_UPDATE, "deploy": WORKFLOW_DEPLOY},
+        "workflows": {
+            "create": WORKFLOW_CREATE,
+            "update": WORKFLOW_UPDATE,
+            "deploy": WORKFLOW_DEPLOY,
+            "account": WORKFLOW_ACCOUNT,
+        },
     }
     _write(out / "config.json", json.dumps(config, ensure_ascii=False, indent=2) + "\n")
 

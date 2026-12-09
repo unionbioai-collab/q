@@ -19,8 +19,8 @@ export class GitHub {
 
   async request(method, path, body, accept = "application/vnd.github+json") {
     let res;
-    // 읽기(GET)는 연결이 잠깐 끊겨도 두 번 더 시도한다. 쓰기(POST)는 중복 실행을 막기 위해 다시 보내지 않는다.
-    const attempts = method === "GET" ? 3 : 1;
+    // 읽기(GET)는 연결이 잠깐 끊겨도 세 번 더 시도한다. 쓰기(POST)는 중복 실행을 막기 위해 다시 보내지 않는다.
+    const attempts = method === "GET" ? 4 : 1;
     for (let i = 0; i < attempts && !res; i++) {
       try {
         res = await fetch(this.apiBase + path, {
@@ -92,8 +92,40 @@ export class GitHub {
     return texts.map((t) => (typeof t === "string" ? JSON.parse(t) : t));
   }
 
-  dispatch(workflow, inputs) {
-    return this.request("POST", `/repos/${this.repo}/actions/workflows/${workflow}/dispatches`, { ref: this.branch, inputs });
+  /** 저장소의 최신 계정 파일(admin/accounts.json). 없으면 빈 목록. */
+  async accountsFile() {
+    try {
+      const text = await this.request(
+        "GET",
+        `/repos/${this.repo}/contents/admin/accounts.json?ref=${this.branch}`,
+        undefined,
+        "application/vnd.github.raw+json",
+      );
+      return typeof text === "string" ? JSON.parse(text) : text;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return { version: 1, kdf: null, accounts: {} };
+      throw e;
+    }
+  }
+
+  /** 이 토큰으로 워크플로를 실행할 수 있는지: 없는 브랜치로 요청하면 권한이 있을 때만 422(아무것도 실행 안 됨). */
+  // 없는 브랜치라 실행이 생기지 않으므로 연결이 끊기면 다시 보내도 안전하다.
+  async canDispatch(workflow) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await this.dispatch(workflow, {}, "refs/heads/__qrtool_token_check__");
+        return true; // 실제로는 일어나지 않음
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 422) return true;
+        if (e instanceof AuthError || (e instanceof ApiError && (e.status === 403 || e.status === 404))) return false;
+        if (!(e instanceof ApiError && e.status === 0) || attempt >= 4) throw e;
+        await new Promise((r) => setTimeout(r, 800 * attempt));
+      }
+    }
+  }
+
+  dispatch(workflow, inputs, ref) {
+    return this.request("POST", `/repos/${this.repo}/actions/workflows/${workflow}/dispatches`, { ref: ref || this.branch, inputs });
   }
 
   /** 실행 이름 끝의 ' · 아이디/요청번호'로 이 화면이 보낸 실행을 찾는다. */
@@ -118,4 +150,22 @@ export class GitHub {
     const list = await this.request("GET", `/repos/${this.repo}/check-runs/${m[1]}/annotations`);
     return (list || []).filter((a) => a.annotation_level === "failure").map((a) => ({ title: a.title || "", message: a.message || "" }));
   }
+}
+
+/** 로그인 전(토큰 없이) 공개 저장소의 최신 계정 파일을 읽는다. 실패하면 null. */
+export async function fetchPublicAccounts(apiBase, repo, branch) {
+  for (let i = 0; i < 2; i++) {
+    try {
+      const res = await fetch(`${apiBase.replace(/\/+$/, "")}/repos/${repo}/contents/admin/accounts.json?ref=${branch}`, {
+        cache: "no-store",
+        headers: { Accept: "application/vnd.github.raw+json" },
+      });
+      if (res.ok) return await res.json();
+      if (res.status === 404) return { version: 1, kdf: null, accounts: {} };
+      return null; // 요청 한도 초과 등 → 공개 사이트 사본 사용
+    } catch {
+      await new Promise((r) => setTimeout(r, 600));
+    }
+  }
+  return null;
 }

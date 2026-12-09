@@ -45,25 +45,27 @@ def transaction(
     remote: str = "origin",
     branch: str = "main",
     attempts: int = 8,
+    paths: list[str] | None = None,
 ) -> tuple[T, str | None]:
     """apply()를 원격 최신 상태 위에서 실행하고 커밋·푸시. (결과, 커밋 SHA 또는 None)을 돌려준다.
 
     apply가 UserError를 던지면 작업 폴더를 원격 상태로 되돌리고 그대로 전달한다(아무것도 저장하지 않음).
     message(result)가 None이면 바뀐 것이 없다는 뜻으로 커밋하지 않는다.
     """
+    paths = list(paths or MANAGED_PATHS)  # 이 작업이 바꾸는 파일·폴더(커밋·정리 대상)
     last_error = ""
     for attempt in range(1, attempts + 1):
         git(root, "fetch", "--quiet", remote, branch)
         git(root, "reset", "--quiet", "--hard", f"{remote}/{branch}")
-        git(root, "clean", "-fdq", "--", *MANAGED_PATHS)
+        git(root, "clean", "-fdq", "--", *paths)
         try:
             result = apply()
         except BaseException:
             git(root, "reset", "--quiet", "--hard", f"{remote}/{branch}")
-            git(root, "clean", "-fdq", "--", *MANAGED_PATHS)
+            git(root, "clean", "-fdq", "--", *paths)
             raise
         msg = message(result)
-        existing = [p for p in MANAGED_PATHS if (root / p).exists()]  # 새 저장소에는 qr/ 폴더가 아직 없다
+        existing = [p for p in paths if (root / p).exists()]  # 새 저장소에는 qr/ 폴더가 아직 없다
         if existing:
             git(root, "add", "--all", "--", *existing)
         staged = git(root, "diff", "--cached", "--quiet", check=False).returncode != 0
@@ -86,7 +88,7 @@ def transaction(
         time.sleep(random.uniform(1.0, 3.0) * min(attempt, 4))
     # 저장하지 못한 커밋·파일은 작업 폴더에서도 지워 원격 상태와 같게 둔다
     git(root, "reset", "--quiet", "--hard", f"{remote}/{branch}", check=False)
-    git(root, "clean", "-fdq", "--", *MANAGED_PATHS, check=False)
+    git(root, "clean", "-fdq", "--", *paths, check=False)
     raise UserError(
         "변경 내용을 저장소에 저장하지 못했습니다",
         f"푸시 실패: {last_error[-500:] or '알 수 없는 오류'}",

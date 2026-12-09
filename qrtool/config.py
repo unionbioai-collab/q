@@ -28,6 +28,7 @@ MAX_NAME_LENGTH = 60
 WORKFLOW_CREATE = "qr-create.yml"
 WORKFLOW_UPDATE = "qr-update.yml"
 WORKFLOW_DEPLOY = "deploy.yml"
+WORKFLOW_ACCOUNT = "account.yml"
 
 BOT_NAME = "github-actions[bot]"
 BOT_EMAIL = "41898282+github-actions[bot]@users.noreply.github.com"

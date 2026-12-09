@@ -221,3 +221,163 @@ def days_left(expires: str | None) -> int | None:
     except ValueError:
         return None
     return (d - now_kst().date()).days
+
+
+# ---- 관리 페이지에서 보낸 계정 변경 적용 ----------------------------------------------------------
+#
+# 관리자(bjh 등)가 관리 페이지에서 하위 계정을 만들고 관리한다. 브라우저가 암호화까지 끝낸 값만 보내고,
+# 여기서는 형식만 엄격히 확인해 admin/accounts.json에 반영한다(평문 토큰·비밀번호는 오지 않는다).
+#
+# 계정 항목에 붙는 값
+#   role       "admin" | "member"(없으면 member)
+#   admin_key  관리자 키를 그 관리자 비밀번호로 감싼 값 {kid, iv, ct}  (AAD "qr-admin:v1:admin-key:<아이디>")
+#   escrow     하위 계정 비밀번호를 관리자 키로 암호화한 값 {kid, iv, ct} (AAD "qr-admin:v1:escrow:<아이디>")
+#              → 관리자가 비밀번호를 다시 보여 주거나, 토큰 교체 때 비밀번호를 바꾸지 않고 다시 암호화할 수 있다.
+
+MAX_CHANGE = 60_000
+_KID = re.compile(r"^[0-9a-f]{16}$")
+_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+OPS = ("add", "reset", "remove", "admin-init", "rotate")
+
+
+def _bad(cause: str) -> UserError:
+    return UserError("계정 변경 요청 형식이 올바르지 않습니다", cause, "관리 페이지를 새로고침한 뒤 다시 하세요.")
+
+
+def _b64_len(value, name: str, lo: int, hi: int) -> str:
+    if not isinstance(value, str):
+        raise _bad(f"{name} 값이 없습니다.")
+    try:
+        raw = _unb64(value)
+    except (ValueError, base64.binascii.Error):
+        raise _bad(f"{name} 값이 base64가 아닙니다.") from None
+    if not lo <= len(raw) <= hi:
+        raise _bad(f"{name} 길이가 맞지 않습니다({len(raw)}바이트).")
+    return value
+
+
+def _sealed(value, name: str, ct_lo: int, ct_hi: int) -> dict:
+    if not isinstance(value, dict) or set(value) != {"kid", "iv", "ct"}:
+        raise _bad(f"{name} 형식이 맞지 않습니다.")
+    if not isinstance(value["kid"], str) or not _KID.match(value["kid"]):
+        raise _bad(f"{name}.kid 형식이 맞지 않습니다.")
+    return {
+        "kid": value["kid"],
+        "iv": _b64_len(value["iv"], f"{name}.iv", 12, 12),
+        "ct": _b64_len(value["ct"], f"{name}.ct", ct_lo, ct_hi),
+    }
+
+
+def _token_record(value) -> dict:
+    """브라우저가 만든 계정 항목(토큰 암호문 + 선택: 비밀번호 보관본, 토큰 만료일)."""
+    if not isinstance(value, dict) or not set(value) <= {"salt", "iv", "ct", "escrow", "token_expires"}:
+        raise _bad("계정 항목에 알 수 없는 값이 있습니다.")
+    rec = {
+        "salt": _b64_len(value.get("salt"), "salt", 16, 16),
+        "iv": _b64_len(value.get("iv"), "iv", 12, 12),
+        "ct": _b64_len(value.get("ct"), "ct", 17, 1024),
+    }
+    if "escrow" in value:
+        rec["escrow"] = _sealed(value["escrow"], "escrow", 17, 256)
+    if "token_expires" in value:
+        exp = value["token_expires"]
+        if not isinstance(exp, str) or not _DATE.match(exp):
+            raise _bad("token_expires는 YYYY-MM-DD 형식이어야 합니다.")
+        rec["token_expires"] = exp
+    return rec
+
+
+def _is_admin(rec: dict) -> bool:
+    return rec.get("role") == "admin"
+
+
+def apply_change(root: Path, raw: str) -> tuple[bool, str]:
+    """관리 페이지의 계정 변경 요청(JSON)을 적용한다. (바뀌었는지, 커밋 메시지 첫 줄)을 돌려준다."""
+    if not raw or len(raw) > MAX_CHANGE:
+        raise _bad("요청이 비었거나 너무 깁니다.")
+    try:
+        change = json.loads(raw)
+    except json.JSONDecodeError:
+        raise _bad("JSON으로 읽을 수 없습니다.") from None
+    if not isinstance(change, dict) or change.get("op") not in OPS:
+        raise _bad(f"op는 {', '.join(OPS)} 중 하나여야 합니다.")
+    op = change["op"]
+    data = load(root)
+    accts: dict = data["accounts"]
+    now = now_kst().isoformat()
+
+    if op == "rotate":
+        if set(change) != {"op", "records"} or not isinstance(change["records"], dict):
+            raise _bad("rotate 요청 형식이 맞지 않습니다.")
+        records = {normalize_id(k): _token_record(v) for k, v in change["records"].items()}
+        if set(records) != set(accts):
+            raise UserError(
+                "그사이 계정 목록이 바뀌었습니다",
+                "토큰 교체는 모든 계정을 한 번에 바꿔야 하는데, 요청과 현재 계정 목록이 다릅니다.",
+                "관리 페이지를 새로고침한 뒤 토큰 교체를 다시 하세요.",
+            )
+        changed = False
+        for aid, new in records.items():
+            cur = accts[aid]
+            merged = {**{k: v for k, v in cur.items() if k not in ("salt", "iv", "ct", "escrow", "token_expires")}, **new}
+            if merged != cur:
+                merged["updated_at"] = now
+                accts[aid] = merged
+                changed = True
+        if changed:
+            save(root, data)
+        return changed, f"관리 페이지 토큰 교체 (계정 {len(records)}개)"
+
+    aid = normalize_id(change.get("id", ""))
+    if op == "add":
+        if set(change) != {"op", "id", "record"}:
+            raise _bad("add 요청 형식이 맞지 않습니다.")
+        rec = _token_record(change["record"])
+        if aid in accts:
+            cur = accts[aid]
+            if all(cur.get(k) == rec[k] for k in ("salt", "iv", "ct")):  # 같은 요청을 다시 실행한 경우
+                return False, f"관리 페이지 계정 추가: {aid}"
+            raise UserError("이미 있는 아이디입니다", aid, "다른 아이디로 만들거나, 그 계정의 비밀번호를 바꾸세요.")
+        accts[aid] = {**rec, "role": "member", "created_at": now}
+        save(root, data)
+        return True, f"관리 페이지 계정 추가: {aid}"
+
+    if op == "remove":
+        if set(change) != {"op", "id"}:
+            raise _bad("remove 요청 형식이 맞지 않습니다.")
+        if aid not in accts:
+            return False, f"관리 페이지 계정 삭제: {aid}"  # 이미 지워짐(다시 실행)
+        if _is_admin(accts[aid]):
+            raise UserError("관리자 계정은 관리 페이지에서 지울 수 없습니다", aid, "저장소 관리자가 계정 도구(account remove)로 지우세요.")
+        del accts[aid]
+        save(root, data)
+        return True, f"관리 페이지 계정 삭제: {aid}"
+
+    if aid not in accts:
+        raise UserError("없는 아이디입니다", aid, "관리 페이지를 새로고침해 계정 목록을 확인하세요.")
+    cur = accts[aid]
+
+    if op == "reset":
+        if set(change) != {"op", "id", "record"}:
+            raise _bad("reset 요청 형식이 맞지 않습니다.")
+        if _is_admin(cur):
+            raise UserError("관리자 비밀번호는 여기서 바꿀 수 없습니다", aid, "저장소 관리자가 계정 도구로 바꾸세요.")
+        rec = _token_record(change["record"])
+        new = {**{k: v for k, v in cur.items() if k not in ("salt", "iv", "ct", "escrow", "token_expires")}, **rec}
+        if new == cur:
+            return False, f"관리 페이지 비밀번호 변경: {aid}"
+        accts[aid] = {**new, "updated_at": now}
+        save(root, data)
+        return True, f"관리 페이지 비밀번호 변경: {aid}"
+
+    # admin-init: 아직 관리자가 없을 때 한 계정을 관리자로 정한다
+    if set(change) != {"op", "id", "admin_key"}:
+        raise _bad("admin-init 요청 형식이 맞지 않습니다.")
+    key = _sealed(change["admin_key"], "admin_key", 48, 48)
+    if _is_admin(cur) and cur.get("admin_key") == key:
+        return False, f"관리 페이지 관리자 지정: {aid}"
+    if any(_is_admin(r) for r in accts.values()):
+        raise UserError("이미 관리자가 있습니다", "관리자는 한 명만 지정할 수 있습니다.", "관리자 계정으로 로그인해 계정을 관리하세요.")
+    accts[aid] = {**cur, "role": "admin", "admin_key": key, "updated_at": now}
+    save(root, data)
+    return True, f"관리 페이지 관리자 지정: {aid}"

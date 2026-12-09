@@ -317,7 +317,33 @@ def cmd_account(args) -> int:
                 exp_text = f"토큰 만료됨({exp}) — 새 토큰으로 다시 등록 필요"
             else:
                 exp_text = f"토큰 만료 {exp} (D-{left})"
-            print(f"- {aid}  등록 {format_kst(rec['created_at'])}  {exp_text}")
+            role = {"admin": "관리자", "member": "담당자"}.get(rec.get("role"), "계정 도구로 등록")
+            print(f"- {aid}  [{role}]  등록 {format_kst(rec['created_at']) if rec.get('created_at') else '날짜 모름'}  {exp_text}")
+        return 0
+
+    if args.action == "apply":  # 관리 페이지가 워크플로로 보낸 계정 변경(암호화된 값만)
+        require_main_branch()
+        raw = _env("QR_INPUT_CHANGE") or ""
+        holder: dict = {}
+
+        def apply():
+            holder["changed"], holder["title"] = accounts.apply_change(root, raw)
+            return holder["changed"]
+
+        def message(changed: bool):
+            return f"{holder['title']}{commit_trailer()}" if changed else None
+
+        if args.no_git:
+            apply()
+        else:
+            gitsync.transaction(root, apply, message, paths=[accounts.ACCOUNTS_FILE])
+        title = holder["title"]
+        print(f"{title} — {'반영' if holder['changed'] else '바뀐 것 없음(이미 반영됨)'}")
+        gha.summary(
+            f"## ✅ {esc(title)}\n\n"
+            + ("계정 파일(`admin/accounts.json`)에 반영했습니다. 관리 페이지에서 바로 로그인할 수 있습니다.\n"
+               if holder["changed"] else "이미 반영된 요청이라 바꾼 것이 없습니다.\n")
+        )
         return 0
 
     if not args.id:
@@ -352,7 +378,11 @@ def cmd_account(args) -> int:
     if generated:
         password = accounts.generate_password()
     accounts.check_password(password, account_id)
+    was_admin = accounts.load(root)["accounts"].get(account_id, {}).get("role") == "admin"
     path = accounts.add(root, account_id, password, token, expires=expires, replace=args.replace)
+    if was_admin:
+        print("참고: 관리자 계정을 새로 등록해 관리자 지정이 풀렸습니다. 관리 페이지에 로그인해 '관리자로 지정'을 다시 누르세요.")
+        print("      예전 관리자 키로 보관한 하위 계정 비밀번호는 더 볼 수 없고, 다음 토큰 교체 때 새 비밀번호가 발급됩니다.")
     print(f"계정 '{account_id}'를 {path.as_posix()}에 저장했습니다(토큰은 비밀번호로 암호화됨).")
     if generated:
         print()
@@ -416,10 +446,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--base-path", default="/q/")
     sp.add_argument("--port", type=int, default=8000)
     sp = sub.add_parser("account", help="관리 페이지 계정 추가·삭제·목록")
-    sp.add_argument("action", choices=["add", "remove", "list"])
+    sp.add_argument("action", choices=["add", "remove", "list", "apply"])
     sp.add_argument("id", nargs="?", help="담당자 아이디(영문 소문자·숫자·._-)")
     sp.add_argument("--replace", action="store_true", help="같은 아이디가 있으면 새 비밀번호·토큰으로 바꿈")
     sp.add_argument("--no-verify", action="store_true", help="GitHub에 토큰을 확인하지 않음(시험용)")
+    sp.add_argument("--no-git", action="store_true", help="apply: 파일만 바꾸고 커밋·푸시하지 않음(로컬 시험용)")
     common(sp)
     return p
 

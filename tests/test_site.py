@@ -154,7 +154,7 @@ def test_workflows_never_put_inputs_into_shell():
 
     wf_dir = Path(__file__).resolve().parents[1] / ".github" / "workflows"
     files = sorted(wf_dir.glob("*.yml"))
-    assert len(files) == 5
+    assert len(files) == 6  # 발급·변경·재배포·배포(내부)·검사·관리 페이지 계정
     runs = 0
     for wf in files:
         doc = yaml.safe_load(wf.read_text(encoding="utf-8"))

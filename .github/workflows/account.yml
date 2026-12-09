@@ -1,0 +1,66 @@
+# 관리 페이지 계정 저장: 관리 페이지의 '계정 관리'에서만 실행한다(직접 실행하지 않음).
+# 브라우저가 암호화를 끝낸 값만 받아 형식을 확인한 뒤 admin/accounts.json에 반영하고 사이트를 다시 배포한다.
+# 입력값은 셸 명령에 넣지 않고 환경변수로만 프로그램에 넘긴다.
+name: 관리 페이지 계정 저장
+run-name: "관리 페이지 계정 저장${{ inputs.admin_request && format(' · {0}', inputs.admin_request) || '' }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      change:
+        description: "관리 페이지 전용 — 암호화된 계정 변경 내용(JSON). 직접 실행하지 마세요."
+        required: true
+        type: string
+      admin_request:
+        description: "관리 페이지 전용"
+        required: false
+        type: string
+        default: ""
+
+permissions: {}
+
+jobs:
+  save:
+    name: 계정 파일 저장
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: 도구 설치
+        run: pip install --disable-pip-version-check -r requirements.txt
+
+      - name: 계정 변경 반영
+        id: apply
+        env:
+          QR_INPUT_CHANGE: ${{ inputs.change }}
+          QR_INPUT_ADMIN_REQUEST: ${{ inputs.admin_request }}
+        run: python -m qrtool account apply
+
+      - name: 실패 안내
+        if: failure() && steps.apply.outcome != 'failure'
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
+          ## ❌ 관리 페이지 계정 실패 — 준비 단계 오류
+
+          계정 파일을 바꾸기 전 단계에서 멈췄습니다. **계정은 바뀌지 않았습니다.** 잠시 후 관리 페이지에서 다시 하세요.
+          EOF
+
+  deploy:
+    name: 공개 사이트 배포
+    needs: save
+    uses: ./.github/workflows/pages.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write

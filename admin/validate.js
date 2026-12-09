@@ -117,3 +117,22 @@ export function normalizeName(raw) {
   if (/[\p{Cc}\p{Cf}\p{Co}\p{Cs}]/u.test(name)) throw new InputError("관리명에 보이지 않는 문자가 들어 있습니다. 직접 다시 입력하세요.");
   return name;
 }
+
+// 관리 페이지에서 만드는 하위 계정 비밀번호 규칙: 8자 이상, 영문·숫자·특수문자만(각각 1개 이상).
+// 공백·한글 등은 쓸 수 없다. 서버는 암호문만 받으므로 이 검사는 화면에서만 한다.
+export const MIN_MEMBER_PASSWORD = 8;
+export const MAX_MEMBER_PASSWORD = 64;
+
+export function checkMemberPassword(raw) {
+  const pw = String(raw ?? "");
+  if (!pw) throw new InputError("비밀번호를 입력하거나 '자동 생성'을 누르세요.");
+  if (!/^[\x21-\x7e]+$/.test(pw)) {
+    throw new InputError("비밀번호에는 영문·숫자·특수문자만 쓸 수 있습니다(한글·공백 불가).");
+  }
+  if (pw.length < MIN_MEMBER_PASSWORD) throw new InputError(`비밀번호는 ${MIN_MEMBER_PASSWORD}자 이상이어야 합니다(현재 ${pw.length}자).`);
+  if (pw.length > MAX_MEMBER_PASSWORD) throw new InputError(`비밀번호는 ${MAX_MEMBER_PASSWORD}자 이하로 하세요.`);
+  if (!/[A-Za-z]/.test(pw) || !/[0-9]/.test(pw) || !/[^A-Za-z0-9]/.test(pw)) {
+    throw new InputError("영문·숫자·특수문자를 각각 1개 이상 넣으세요.");
+  }
+  return pw;
+}

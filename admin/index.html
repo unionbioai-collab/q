@@ -32,13 +32,20 @@
       <button id="login-btn" type="submit" class="primary">로그인</button>
       <p id="login-msg" class="msg" role="alert"></p>
     </form>
-    <p class="small muted">계정은 저장소 관리자가 만들어 줍니다. 공용 PC에서는 쓰고 난 뒤 꼭 로그아웃하세요.</p>
+    <p class="small muted">계정은 관리자에게 요청하세요. 공용 PC에서는 쓰고 난 뒤 꼭 로그아웃하세요.</p>
   </section>
 
   <div id="app-view" hidden>
     <p id="token-warn" class="banner" hidden></p>
 
-    <section class="card">
+    <section id="admin-init-card" class="card" hidden>
+      <h2>계정 관리 시작</h2>
+      <p>이 계정을 <b>관리자</b>로 지정하면, 이 화면에서 담당자 계정을 만들고 지우고 비밀번호를 바꿀 수 있습니다. 관리자는 한 명만 지정할 수 있습니다.</p>
+      <button id="admin-init-btn" type="button" class="primary">관리자로 지정</button>
+      <p id="admin-init-msg" class="msg" role="alert"></p>
+    </section>
+
+    <section id="create-card" class="card">
       <h2>새 QR 발급</h2>
       <form id="create-form" class="create" novalidate>
         <div class="field">
@@ -60,7 +67,7 @@
       <ol id="job-list" class="jobs"></ol>
     </section>
 
-    <section class="card">
+    <section id="list-card" class="card">
       <div class="list-head">
         <h2>QR 목록 <span id="count" class="count"></span></h2>
         <div class="list-tools">
@@ -70,6 +77,54 @@
       </div>
       <p id="list-msg" class="msg" role="status"></p>
       <ul id="list" class="qr-list"></ul>
+    </section>
+
+    <section id="accounts-card" class="card" hidden>
+      <div class="list-head">
+        <h2>계정 관리 <span id="acct-count" class="count"></span></h2>
+        <div class="list-tools"><button id="acct-refresh" type="button" class="mini">새로고침</button></div>
+      </div>
+      <form id="acct-form" class="create" novalidate>
+        <div class="field">
+          <label for="a-id">새 아이디</label>
+          <input id="a-id" maxlength="32" placeholder="예: hong, jh.kim" autocomplete="off" autocapitalize="none" spellcheck="false">
+        </div>
+        <div class="field grow">
+          <label for="a-pw">비밀번호</label>
+          <div class="pw-row">
+            <input id="a-pw" maxlength="64" placeholder="8자 이상, 영문·숫자·특수문자" autocomplete="off" autocapitalize="none" spellcheck="false">
+            <button id="a-gen" type="button">자동 생성</button>
+          </div>
+        </div>
+        <button id="a-submit" type="submit" class="primary">계정 추가</button>
+      </form>
+      <p id="acct-note" class="small muted">비밀번호는 8자 이상, 영문·숫자·특수문자를 모두 넣어야 합니다(한글·공백 불가). 만들고 1분 안팎이면 로그인할 수 있습니다.
+        담당자도 QR 발급·변경을 관리자와 똑같이 할 수 있으니 믿을 수 있는 사람에게만 주세요.</p>
+      <p id="acct-msg" class="msg" role="status"></p>
+      <ul id="acct-list" class="acct-list"></ul>
+
+      <details id="rotate-box" class="rotate">
+        <summary>GitHub 토큰 교체 — 1년에 한 번, 또는 누군가를 확실히 끊어야 할 때</summary>
+        <ol class="steps small">
+          <li><a id="r-new-link" target="_blank" rel="noopener noreferrer">GitHub에서 새 토큰 만들기</a> — Repository access는 <b>Only select repositories → q</b> 하나만 고르고,
+            권한은 미리 채워진 대로(Actions: Read and write, Contents: Read-only) 둔 채 <b>Generate token</b>.</li>
+          <li>만든 토큰을 아래에 붙여 넣고 만료일을 확인한 뒤 <b>토큰 교체</b>.</li>
+          <li>완료되면 GitHub의 Fine-grained tokens 화면에서 <b>예전 토큰을 삭제</b>.</li>
+        </ol>
+        <form id="rotate-form" class="create" novalidate>
+          <div class="field grow">
+            <label for="r-token">새 토큰</label>
+            <input id="r-token" type="password" placeholder="github_pat_…" autocomplete="off" spellcheck="false">
+          </div>
+          <div class="field">
+            <label for="r-exp">새 토큰 만료일</label>
+            <input id="r-exp" type="date">
+          </div>
+          <button id="r-submit" type="submit" class="primary">토큰 교체</button>
+        </form>
+        <p class="small muted">모든 계정이 한 번에 새 토큰으로 바뀌고, 담당자 비밀번호는 그대로입니다.</p>
+        <p id="rotate-msg" class="msg" role="status"></p>
+      </details>
     </section>
   </div>
 </main>
@@ -88,6 +143,30 @@
       <button id="e-submit" type="submit" class="primary">변경</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="reset-dialog">
+  <form id="reset-form" novalidate>
+    <h2>비밀번호 변경</h2>
+    <p class="sub">아이디 <code id="rs-id"></code></p>
+    <label for="rs-pw">새 비밀번호</label>
+    <div class="pw-row">
+      <input id="rs-pw" maxlength="64" placeholder="8자 이상, 영문·숫자·특수문자" autocomplete="off" autocapitalize="none" spellcheck="false">
+      <button id="rs-gen" type="button">자동 생성</button>
+    </div>
+    <p class="small muted">바꾸면 지금 비밀번호로는 로그인할 수 없습니다. 퇴사·유출처럼 확실히 끊어야 하면 계정을 지우고 'GitHub 토큰 교체'도 하세요.</p>
+    <p id="reset-msg" class="msg" role="alert"></p>
+    <div class="dialog-actions">
+      <button id="rs-cancel" type="button">취소</button>
+      <button id="rs-submit" type="submit" class="primary">변경</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="pw-dialog">
+  <h2>비밀번호 확인</h2>
+  <div id="pw-body"></div>
+  <div class="dialog-actions"><button id="pw-close" type="button" class="primary">닫기</button></div>
 </dialog>
 
 <footer>
