@@ -24,10 +24,15 @@ GitHub 계정(저장소 쓰기 권한)으로 직접 하려면:
 
 ## QR 목록
 
-아직 발급한 QR이 없습니다. 위의 **관리 페이지**에서 시작하세요.
+총 1개 · 마지막 변경 2026-12-09 17:14 (한국 시간)
 
 관리명으로 찾을 때는 브라우저 찾기(Ctrl+F)를 쓰세요. **SVG**는 브로셔 편집용, **PNG**는 문서용입니다. 링크를 열고 마우스 오른쪽 버튼 → 다른 이름으로 저장.
 
-
+<table>
+<thead><tr><th nowrap>관리명 · 코드 · 최종 변경일</th><th>단축주소(QR에 담긴 주소) · 현재 목적지</th><th nowrap>QR 파일</th></tr></thead>
+<tbody>
+<tr><td nowrap><b>HealthID 낱장 브로셔 국문</b><br>코드 <code>tb5kqn</code><br>2026-12-09 17:14</td><td>단축주소 <a href="https://unionbioai-collab.github.io/q/tb5kqn/">https://unionbioai-collab.github.io/q/tb5kqn/</a><br>현재 목적지 <a href="https://unionbiometrics.com/ubio-core-healthid/">https://unionbiometrics.com/ubio-core-healthid/</a></td><td nowrap><a href="https://unionbioai-collab.github.io/q/tb5kqn/qr-tb5kqn.svg">SVG</a> · <a href="https://unionbioai-collab.github.io/q/tb5kqn/qr-tb5kqn.png">PNG</a><br><a href="https://github.com/unionbioai-collab/q/commits/main/data/links/tb5kqn.json">변경 이력</a></td></tr>
+</tbody>
+</table>
 
 <!-- 이 파일은 data/links/의 데이터로 자동 생성됩니다. 직접 고치지 마세요. -->
