@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kdf": {
+    "name": "PBKDF2",
+    "hash": "SHA-256",
+    "iterations": 600000
+  },
+  "cipher": "AES-GCM",
+  "aad_prefix": "qr-admin:v1:",
+  "accounts": {
+    "bjh": {
+      "salt": "hpGRRi7vcFe7pEdK9QIHkg==",
+      "iv": "G9CY9/4Dp9Sp3Is8",
+      "ct": "ezI8blGQ0gm3JrevOPAyUnfJhDTwcGKWicStSCzePW5L6JDEbwnjBmYrNujTKrS5n85S/Yl6cYJSPVgi0qwOZ9aglmf1lVhCh4ccpvhp+6+XtNjDIwD48bodgqkrDUx2uXeuFyF+frTjhLiWDg==",
+      "created_at": "2026-12-09T15:20:11+09:00",
+      "token_expires": "2027-12-08"
+    }
+  }
+}
