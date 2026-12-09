@@ -1,7 +1,7 @@
 # 새 QR 발급: 저장소 쓰기 권한이 있는 담당자만 Run workflow로 실행할 수 있다.
 # 입력값은 셸 명령에 넣지 않고 환경변수로만 프로그램에 넘긴다.
 name: 새 QR 발급
-run-name: "새 QR 발급 · ${{ inputs.name }}"
+run-name: "새 QR 발급 · ${{ inputs.name }}${{ inputs.admin_request && format(' · {0}', inputs.admin_request) || '' }}"
 
 on:
   workflow_dispatch:
@@ -14,6 +14,11 @@ on:
         description: "목적지 주소 — http:// 또는 https://로 시작하는 전체 주소 (웹페이지·PDF)"
         required: true
         type: string
+      admin_request:
+        description: "관리 페이지 전용 — 직접 실행할 때는 비워 두세요"
+        required: false
+        type: string
+        default: ""
 
 permissions: {}
 
@@ -50,6 +55,7 @@ jobs:
         env:
           QR_INPUT_NAME: ${{ inputs.name }}
           QR_INPUT_DESTINATION: ${{ inputs.destination }}
+          QR_INPUT_ADMIN_REQUEST: ${{ inputs.admin_request }}
           QR_BASE_URL: ${{ steps.pages.outputs.base_url }}
         run: python -m qrtool create
 

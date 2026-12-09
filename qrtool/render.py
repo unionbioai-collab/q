@@ -142,6 +142,13 @@ class Repo:
     def blob(self, path: str) -> str:
         return f"{self.url}/blob/{self.branch}/{quote(path)}"
 
+    @property
+    def pages_url(self) -> str:
+        """GitHub Pages 기본 주소(사용자 지정 도메인 없음): https://<owner>.github.io/<name>/"""
+        owner, name = self.slug.split("/", 1)
+        host = f"{owner.lower()}.github.io"
+        return f"https://{host}/" if name.lower() == host else f"https://{host}/{name}/"
+
 
 def _link(href: str, text: str) -> str:
     return f'<a href="{esc(href)}">{esc(text)}</a>'
@@ -184,7 +191,7 @@ def readme(entries: dict[str, Entry], repo: Repo) -> str:
             ]
         )
     else:
-        count_line = "아직 발급한 QR이 없습니다. 위의 **새 QR 발급**으로 시작하세요."
+        count_line = "아직 발급한 QR이 없습니다. 위의 **관리 페이지**에서 시작하세요."
         table = ""
 
     return f"""# 인쇄물 QR 관리
@@ -192,15 +199,21 @@ def readme(entries: dict[str, Entry], repo: Repo) -> str:
 브로셔·전시 패널에 인쇄한 QR이 어떤 페이지를 열지 관리합니다.
 QR 이미지는 한 번 발급하면 바뀌지 않고, 연결할 웹페이지나 PDF(목적지)는 인쇄 후에도 언제든 바꿀 수 있습니다.
 
+### **[관리 페이지 →]({repo.pages_url}admin/)**
+
+담당자 아이디·비밀번호로 로그인해 QR 발급, 목적지 변경, 파일 받기를 한 화면에서 합니다. 계정은 저장소 관리자가 만들어 줍니다.
+
+GitHub 계정(저장소 쓰기 권한)으로 직접 하려면:
+
 | 하고 싶은 일 | 여기를 누르세요 |
 |---|---|
-| 새 인쇄물에 넣을 QR 만들기 | **[새 QR 발급 →]({repo.workflow(WORKFLOW_CREATE)})** |
-| 이미 인쇄한 QR이 열 페이지 바꾸기 | **[목적지 변경 →]({repo.workflow(WORKFLOW_UPDATE)})** |
+| 새 인쇄물에 넣을 QR 만들기 | [새 QR 발급 →]({repo.workflow(WORKFLOW_CREATE)}) |
+| 이미 인쇄한 QR이 열 페이지 바꾸기 | [목적지 변경 →]({repo.workflow(WORKFLOW_UPDATE)}) |
 | 방금 실행한 작업 결과 보기 | [실행 결과 확인 →]({repo.actions}) |
 | 사이트가 안 열릴 때 다시 배포 | [사이트 재배포 →]({repo.workflow(WORKFLOW_DEPLOY)}) |
 | 처음 쓰는 분 · 자세한 방법 | [운영 안내](docs/운영안내.md) |
 
-링크를 연 뒤 오른쪽의 **Run workflow** 버튼을 누르고 칸을 채워 실행합니다. 저장소 쓰기 권한이 있는 담당자만 실행할 수 있습니다.
+링크를 연 뒤 오른쪽의 **Run workflow** 버튼을 누르고 칸을 채워 실행합니다.
 
 > [!WARNING]
 > 공개 저장소입니다. 관리명·목적지 주소·변경 이력을 누구나 볼 수 있으니 내부 문서 주소나 비공개 정보는 넣지 마세요.

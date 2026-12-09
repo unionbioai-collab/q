@@ -16,6 +16,10 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 mimetypes.add_type("image/svg+xml", ".svg")
+# Windows 레지스트리 설정에 따라 .js가 text/plain이 되면 모듈 스크립트가 막히므로 고정
+mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("text/css", ".css")
+mimetypes.add_type("application/json", ".json")
 
 
 class _Handler(BaseHTTPRequestHandler):

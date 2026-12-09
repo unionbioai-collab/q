@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import argparse
+import getpass
 import os
 import re
 import subprocess
@@ -14,7 +15,8 @@ import time
 import traceback
 from pathlib import Path
 
-from . import gha, gitsync, ops, pagecheck, qrimage, site, store
+from . import accounts, gha, gitsync, ops, pagecheck, qrimage, site, store
+from .config import format_kst
 from .errors import UserError
 from .render import Repo, entry_summary, esc
 
@@ -27,6 +29,7 @@ TITLES = {
     "sync": "README 목록 맞추기",
     "verify-public": "공개 주소 확인",
     "serve": "로컬 서버",
+    "account": "관리 페이지 계정",
 }
 
 
@@ -75,10 +78,25 @@ def require_main_branch() -> None:
         )
 
 
+ADMIN_REQUEST = re.compile(r"^([a-z0-9][a-z0-9._-]{1,31})/([a-z0-9]{8,40})$")
+
+
+def admin_requester() -> str | None:
+    """관리 페이지가 넘긴 '아이디/요청번호'에서 아이디만 꺼낸다. 형식이 틀리면 무시."""
+    raw = (os.environ.get("QR_INPUT_ADMIN_REQUEST") or "").strip()
+    m = ADMIN_REQUEST.match(raw)
+    if raw and not m:
+        print("참고: 관리 페이지 요청 정보 형식이 맞지 않아 기록하지 않습니다.")
+    return m.group(1) if m else None
+
+
 def commit_trailer() -> str:
     lines = []
     actor = os.environ.get("GITHUB_ACTOR")
-    if actor:
+    requester = admin_requester()
+    if requester:
+        lines.append(f"요청자: {requester} (관리 페이지{f', GitHub 계정 {actor}' if actor else ''})")
+    elif actor:
         lines.append(f"요청자: {actor}")
     url = gha.run_url()
     if url:
@@ -188,10 +206,17 @@ def cmd_build(args) -> int:
     base = args.base_url or _env("QR_BASE_URL")
     if base:
         base = ops.normalize_base_url(base)
-    entries, warnings = site.build(root, Path(args.out), base_url=base)
+    repo = detect_repo(args.repo, root)
+    api = args.api_url or _env("GITHUB_API_URL") or site.DEFAULT_API
+    entries, warnings = site.build(root, Path(args.out), base_url=base, repo=repo, api_url=api)
     for w in warnings:
         gha.annotate("warning", "단축주소와 사이트 주소 불일치", w)
     print(f"사이트 빌드 완료: QR {len(entries)}개 → {args.out}")
+    if repo is None:
+        print("참고: 저장소 이름을 알 수 없어 관리 페이지(/admin/)는 만들지 않았습니다. --repo owner/name을 주세요.")
+    else:
+        n = len(accounts.load(root)["accounts"])
+        print(f"관리 페이지 포함: /admin/ (계정 {n}개)")
     return 0
 
 
@@ -277,6 +302,67 @@ def cmd_serve(args) -> int:
     return 0
 
 
+def cmd_account(args) -> int:
+    root = Path(args.root)
+    if args.action == "list":
+        data = accounts.load(root)
+        if not data["accounts"]:
+            print("등록된 관리 페이지 계정이 없습니다.")
+        for aid, rec in data["accounts"].items():
+            exp = rec.get("token_expires")
+            left = accounts.days_left(exp)
+            if exp is None:
+                exp_text = "토큰 만료일 모름"
+            elif left is not None and left < 0:
+                exp_text = f"토큰 만료됨({exp}) — 새 토큰으로 다시 등록 필요"
+            else:
+                exp_text = f"토큰 만료 {exp} (D-{left})"
+            print(f"- {aid}  등록 {format_kst(rec['created_at'])}  {exp_text}")
+        return 0
+
+    if not args.id:
+        raise UserError("아이디가 필요합니다", "", "예: python -m qrtool account add hong")
+    account_id = accounts.normalize_id(args.id)
+    if args.action == "remove":
+        path = accounts.remove(root, account_id)
+        print(f"계정 '{account_id}'를 {path.as_posix()}에서 지웠습니다.")
+        print("중요: GitHub → Settings → Developer settings → Fine-grained tokens에서 이 담당자의 토큰도 바로 삭제(Revoke)하세요.")
+        print("그다음 이 파일을 커밋·푸시해야 관리 페이지에 반영됩니다.")
+        return 0
+
+    repo = require_repo(args.repo, root)
+    token = os.environ.get("QR_ADMIN_TOKEN")
+    if token is None:
+        token = getpass.getpass("이 담당자용 GitHub 토큰(github_pat_…) — 붙여 넣어도 화면에 보이지 않습니다: ")
+    token = token.strip()
+    accounts.check_token_kind(token)
+    expires = None
+    if not args.no_verify:
+        print("토큰으로 저장소 권한을 확인하는 중…")
+        expires = accounts.verify_token(token, repo.slug)
+        print("토큰 확인 완료" + (f" (만료일 {expires})" if expires else ""))
+
+    password = os.environ.get("QR_ADMIN_PASSWORD")
+    if password is None:
+        password = getpass.getpass(f"'{account_id}'의 비밀번호({accounts.MIN_PASSWORD}자 이상, 그냥 Enter = 자동 생성): ")
+        if password:
+            if getpass.getpass("비밀번호 확인: ") != password:
+                raise UserError("비밀번호가 서로 다릅니다", "", "다시 실행하세요.")
+    generated = not password
+    if generated:
+        password = accounts.generate_password()
+    accounts.check_password(password, account_id)
+    path = accounts.add(root, account_id, password, token, expires=expires, replace=args.replace)
+    print(f"계정 '{account_id}'를 {path.as_posix()}에 저장했습니다(토큰은 비밀번호로 암호화됨).")
+    if generated:
+        print()
+        print(f"  자동으로 만든 비밀번호:  {password}")
+        print()
+        print("이 비밀번호는 다시 볼 수 없습니다. 담당자에게 직접(메신저 1:1 등) 전달하세요.")
+    print("이 파일을 커밋·푸시하면 1~3분 뒤 관리 페이지에서 로그인할 수 있습니다.")
+    return 0
+
+
 # ---- 진입점 ---------------------------------------------------------------------------------
 
 
@@ -312,9 +398,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--readme", action="store_true", help="README도 데이터와 같은지 확인")
     common(sp)
 
-    sp = sub.add_parser("build", help="Pages 사이트 빌드")
+    sp = sub.add_parser("build", help="Pages 사이트 빌드(관리 페이지 포함)")
     sp.add_argument("--out", default="_site")
-    common(sp, repo=False, base=True)
+    sp.add_argument("--api-url", help="GitHub API 주소 (기본: GITHUB_API_URL 또는 https://api.github.com)")
+    common(sp, base=True)
 
     sp = sub.add_parser("sync", help="README를 데이터에 맞추고 커밋·푸시")
     common(sp)
@@ -328,6 +415,12 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--site", default="_site")
     sp.add_argument("--base-path", default="/q/")
     sp.add_argument("--port", type=int, default=8000)
+    sp = sub.add_parser("account", help="관리 페이지 계정 추가·삭제·목록")
+    sp.add_argument("action", choices=["add", "remove", "list"])
+    sp.add_argument("id", nargs="?", help="담당자 아이디(영문 소문자·숫자·._-)")
+    sp.add_argument("--replace", action="store_true", help="같은 아이디가 있으면 새 비밀번호·토큰으로 바꿈")
+    sp.add_argument("--no-verify", action="store_true", help="GitHub에 토큰을 확인하지 않음(시험용)")
+    common(sp)
     return p
 
 
@@ -340,6 +433,7 @@ COMMANDS = {
     "sync": cmd_sync,
     "verify-public": cmd_verify_public,
     "serve": cmd_serve,
+    "account": cmd_account,
 }
 
 

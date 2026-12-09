@@ -12,6 +12,7 @@ on:
       - "data/**"
       - "qr/**"
       - "qrtool/**"
+      - "admin/**"
       - "requirements.txt"
       - ".github/workflows/deploy.yml"
       - ".github/workflows/pages.yml"
