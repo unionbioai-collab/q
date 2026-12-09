@@ -12,11 +12,13 @@ import {
   LoginError,
   createAdminKey,
   generatePassword,
+  newSalt,
   normalizeId,
   openAdminKey,
   openEscrow,
   passwordKey,
   resealToken,
+  rewrapAdminKey,
   sealEscrow,
   sealToken,
   unlock,
@@ -220,9 +222,10 @@ function logout(reason) {
   $("acct-form").reset();
   $("rotate-form").reset();
   $("reset-form").reset();
+  $("mypw-form").reset();
   $("pw-body").replaceChildren();
   $("acct-list").replaceChildren();
-  for (const id of ["acct-msg", "rotate-msg", "reset-msg", "admin-init-msg"]) setMsg(id, "");
+  for (const id of ["acct-msg", "rotate-msg", "reset-msg", "mypw-msg", "admin-init-msg"]) setMsg(id, "");
   show("accounts-card", false);
   show("admin-init-card", false);
   show("create-card", true);
@@ -595,6 +598,7 @@ async function setupAdmin() {
 async function onAdminInit() {
   const btn = $("admin-init-btn");
   btn.disabled = true;
+  setMsg("admin-init-msg", "요청을 보내는 중…", "info");
   try {
     const { kid, adminKey, sealed } = await createAdminKey(session.key, session.id);
     const me = session.id;
@@ -606,6 +610,7 @@ async function onAdminInit() {
       earlyOnSave: true,
       doneText: "관리자로 지정했습니다. 아래 '계정 관리'에서 담당자 계정을 만드세요.",
       onSuccess: async () => {
+        setMsg("admin-init-msg", "");
         if (!session || session.id !== me) return;
         session.admin = { kid, adminKey };
         session.record = { ...session.record, role: "admin", admin_key: sealed };
@@ -659,6 +664,9 @@ function renderAccounts() {
     ...ids.map((id) => {
       const rec = acctFile.accounts[id];
       const actions = [];
+      if (id === session.id && rec.role === "admin" && !session.expired) {
+        actions.push(el("button", { type: "button", class: "btn", text: "내 비밀번호 변경", onclick: openMyPassword }));
+      }
       if (rec.role !== "admin" && !session.expired) {
         actions.push(
           el("button", { type: "button", class: "btn", text: "비밀번호 보기", onclick: () => onShowPassword(id) }),
@@ -825,6 +833,81 @@ async function onResetSubmit(ev) {
   }
 }
 
+// ---- 관리자 본인 비밀번호 변경 ----
+
+function openMyPassword() {
+  $("mypw-form").reset();
+  $("mp-id").textContent = session.id;
+  setMsg("mypw-msg", "");
+  $("mypw-dialog").showModal();
+  $("mp-current").focus();
+}
+
+async function onMyPasswordSubmit(ev) {
+  ev.preventDefault();
+  const msg = (t, k) => setMsg("mypw-msg", t, k);
+  const current = $("mp-current").value;
+  let password;
+  try {
+    password = checkMemberPassword($("mp-new").value);
+  } catch (e) {
+    return msg(e.message, "error");
+  }
+  if (!current) return msg("현재 비밀번호를 넣으세요.", "error");
+  if (password === current) return msg("지금 비밀번호와 다른 비밀번호를 넣으세요.", "error");
+  const btn = $("mp-submit");
+  btn.disabled = true;
+  msg("현재 비밀번호를 확인하는 중…", "info");
+  try {
+    const file = await loadAccountsFile();
+    const rec = Object.prototype.hasOwnProperty.call(file.accounts, session.id) ? file.accounts[session.id] : null;
+    if (!rec || rec.role !== "admin" || !rec.admin_key || rec.salt !== session.record.salt) {
+      return msg("그사이 내 계정 정보가 바뀌었습니다. 로그아웃한 뒤 다시 로그인해서 하세요.", "error");
+    }
+    let me;
+    try {
+      me = await unlock(file, session.id, current);
+    } catch (e) {
+      if (e instanceof LoginError) return msg("현재 비밀번호가 맞지 않습니다.", "error");
+      throw e;
+    }
+    msg("암호화하는 중…", "info");
+    const myId = session.id;
+    const salt = newSalt();
+    const newKey = await passwordKey(file, password, salt);
+    const record = await resealToken(newKey, myId, salt, me.token);
+    if (rec.token_expires) record.token_expires = rec.token_expires;
+    const adminKey = await rewrapAdminKey(me.key, newKey, myId, rec.admin_key);
+    const gh = session.gh;
+    await startJob({
+      kind: "account",
+      workflow: config.workflows.account,
+      inputs: { change: JSON.stringify({ op: "admin-password", id: myId, record, admin_key: adminKey }) },
+      label: `내 비밀번호 변경 · ${myId}`,
+      earlyOnSave: true,
+      doneText: "비밀번호를 바꿨습니다. 다음 로그인부터 새 비밀번호를 쓰세요.",
+      onSuccess: async (ui) => {
+        setMsg("acct-msg", "");
+        if (session && session.gh === gh) {
+          session.key = newKey; // 이후 토큰 교체 등에서 새 비밀번호 키를 쓴다
+          session.record = { ...session.record, ...record, admin_key: adminKey };
+        }
+        ui.detail.prepend(
+          passwordBlock(myId, password, "다음 로그인부터 이 비밀번호를 씁니다. 잊으면 관리 페이지에서 되찾을 수 없으니 안전한 곳에 적어 두세요."),
+        );
+        await refreshAccounts();
+      },
+    });
+    $("mypw-form").reset();
+    $("mypw-dialog").close();
+    setMsg("acct-msg", "비밀번호를 바꾸는 중입니다. 위 '진행 중인 작업'에서 확인하세요.", "ok");
+  } catch (e) {
+    msg(apiProblem(e), "error");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 async function onRemove(id) {
   if (
     !confirm(
@@ -979,6 +1062,9 @@ async function boot() {
   $("a-gen").addEventListener("click", () => ($("a-pw").value = generatePassword()));
   $("rs-gen").addEventListener("click", () => ($("rs-pw").value = generatePassword()));
   $("acct-refresh").addEventListener("click", refreshAccounts);
+  $("mypw-form").addEventListener("submit", onMyPasswordSubmit);
+  $("mp-cancel").addEventListener("click", () => $("mypw-dialog").close());
+  $("mp-gen").addEventListener("click", () => ($("mp-new").value = generatePassword(16))); // 관리자는 더 길게
   $("r-exp").value = defaultExpiry();
   for (const type of ["click", "keydown", "touchstart"]) document.addEventListener(type, resetIdle, { passive: true });
   $("login-id").focus();

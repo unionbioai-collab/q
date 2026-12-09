@@ -167,3 +167,18 @@ export async function openEscrow(admin, id, escrow) {
     return null;
   }
 }
+
+/** 새 salt(base64). 비밀번호를 바꿀 때 새 비밀번호 키를 만들 때 쓴다. */
+export function newSalt() {
+  return b64(random(16));
+}
+
+/** 관리자 비밀번호 변경: 같은 관리자 키(kid 그대로)를 새 비밀번호 키로 다시 감싼다. 담당자 보관본은 그대로 열린다. */
+export async function rewrapAdminKey(oldKey, newKey, id, sealed) {
+  const raw = await open(oldKey, sealed, aad("admin-key", id));
+  try {
+    return { kid: sealed.kid, ...(await seal(newKey, raw, aad("admin-key", id))) };
+  } finally {
+    raw.fill(0);
+  }
+}

@@ -237,7 +237,8 @@ def days_left(expires: str | None) -> int | None:
 MAX_CHANGE = 60_000
 _KID = re.compile(r"^[0-9a-f]{16}$")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-OPS = ("add", "reset", "remove", "admin-init", "rotate")
+OPS = ("add", "reset", "remove", "admin-init", "admin-password", "rotate")
+_TOKEN_KEYS = ("salt", "iv", "ct", "escrow", "token_expires")
 
 
 def _bad(cause: str) -> UserError:
@@ -361,7 +362,7 @@ def apply_change(root: Path, raw: str) -> tuple[bool, str]:
         if set(change) != {"op", "id", "record"}:
             raise _bad("reset 요청 형식이 맞지 않습니다.")
         if _is_admin(cur):
-            raise UserError("관리자 비밀번호는 여기서 바꿀 수 없습니다", aid, "저장소 관리자가 계정 도구로 바꾸세요.")
+            raise UserError("관리자 비밀번호는 여기서 바꿀 수 없습니다", aid, "관리자 본인이 계정 관리의 '내 비밀번호 변경'으로 바꾸세요.")
         rec = _token_record(change["record"])
         new = {**{k: v for k, v in cur.items() if k not in ("salt", "iv", "ct", "escrow", "token_expires")}, **rec}
         if new == cur:
@@ -369,6 +370,30 @@ def apply_change(root: Path, raw: str) -> tuple[bool, str]:
         accts[aid] = {**new, "updated_at": now}
         save(root, data)
         return True, f"관리 페이지 비밀번호 변경: {aid}"
+
+    if op == "admin-password":
+        # 관리자 본인의 비밀번호 변경: 토큰 암호문과, 같은 관리자 키(kid)를 새 비밀번호로 감싼 값을 함께 바꾼다.
+        # 관리자 키가 그대로라 담당자 비밀번호 보관본(escrow)은 손대지 않는다.
+        if set(change) != {"op", "id", "record", "admin_key"}:
+            raise _bad("admin-password 요청 형식이 맞지 않습니다.")
+        if not _is_admin(cur):
+            raise UserError("관리자 계정이 아닙니다", aid, "담당자 비밀번호는 관리자가 계정 관리에서 바꿉니다.")
+        rec = _token_record(change["record"])
+        if "escrow" in rec:
+            raise _bad("관리자 항목에는 escrow가 없어야 합니다.")
+        key = _sealed(change["admin_key"], "admin_key", 48, 48)
+        if key["kid"] != (cur.get("admin_key") or {}).get("kid"):
+            raise UserError(
+                "관리자 키가 맞지 않습니다",
+                "그사이 관리자 지정이 바뀌었습니다.",
+                "로그아웃한 뒤 다시 로그인해서 하세요.",
+            )
+        new = {**{k: v for k, v in cur.items() if k not in (*_TOKEN_KEYS, "admin_key")}, **rec, "admin_key": key}
+        if new == cur:
+            return False, f"관리 페이지 관리자 비밀번호 변경: {aid}"
+        accts[aid] = {**new, "updated_at": now}
+        save(root, data)
+        return True, f"관리 페이지 관리자 비밀번호 변경: {aid}"
 
     # admin-init: 아직 관리자가 없을 때 한 계정을 관리자로 정한다
     if set(change) != {"op", "id", "admin_key"}:

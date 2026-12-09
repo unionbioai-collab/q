@@ -361,14 +361,17 @@ def _api(mock, method, path, body=None, retry=True):
         data=None if body is None else json.dumps(body).encode(),
         headers={"Authorization": f"Bearer {mock.token}", "Content-Type": "application/json"},
     )
+    import time
+
     last = None
-    for _ in range(5 if retry else 1):  # 로컬 연결이 가끔 끊기는 PC 대비
+    for attempt in range(8 if retry else 1):  # 로컬 연결이 가끔 끊기는 PC 대비(읽기만 다시 시도)
         try:
             with urllib.request.urlopen(req, timeout=30) as r:
                 raw = r.read()
                 return json.loads(raw) if raw else None
         except OSError as e:
             last = e
+            time.sleep(0.2 * (attempt + 1))
     raise last
 
 
@@ -518,6 +521,23 @@ def test_apply_change_account_lifecycle(tmp_path):
     assert list(accounts.load(tmp_path)["accounts"]) == ["boss"]
 
 
+def test_apply_change_admin_password_keeps_role_and_members(tmp_path):
+    data = _boss_file(tmp_path, admin=True)
+    member = {**_rec(), "role": "member", "created_at": "2026-12-09T10:00:00+09:00"}
+    data["accounts"]["kim"] = member
+    data["accounts"]["boss"]["token_expires"] = "2027-12-08"
+    accounts.save(tmp_path, data)
+    record = _rec(escrow=False) | {"token_expires": "2027-12-08"}
+    key = {"kid": KID, "iv": _rb(12), "ct": _rb(48)}
+    change = {"op": "admin-password", "id": "boss", "record": record, "admin_key": key}
+    assert _apply(tmp_path, change) == (True, "관리 페이지 관리자 비밀번호 변경: boss")
+    assert _apply(tmp_path, change)[0] is False  # 같은 요청을 다시 실행
+    after = accounts.load(tmp_path)["accounts"]
+    assert after["boss"]["role"] == "admin" and after["boss"]["admin_key"] == key
+    assert {k: after["boss"][k] for k in ("salt", "iv", "ct", "token_expires")} == record
+    assert after["kim"] == member  # 담당자 항목은 그대로
+
+
 @pytest.mark.parametrize(
     "change, expect",
     [
@@ -535,6 +555,13 @@ def test_apply_change_account_lifecycle(tmp_path):
         ({"op": "reset", "id": "boss", "record": _rec()}, "관리자 비밀번호는"),
         ({"op": "reset", "id": "nobody", "record": _rec()}, "없는 아이디"),
         ({"op": "admin-init", "id": "boss", "admin_key": {"kid": KID, "iv": _rb(12), "ct": _rb(48)}}, "이미 관리자"),
+        ({"op": "admin-password", "id": "kim", "record": _rec(escrow=False),
+          "admin_key": {"kid": KID, "iv": _rb(12), "ct": _rb(48)}}, "관리자 계정이 아닙니다"),
+        ({"op": "admin-password", "id": "boss", "record": _rec(),
+          "admin_key": {"kid": KID, "iv": _rb(12), "ct": _rb(48)}}, "escrow가 없어야"),
+        ({"op": "admin-password", "id": "boss", "record": _rec(escrow=False),
+          "admin_key": {"kid": "fedcba9876543210", "iv": _rb(12), "ct": _rb(48)}}, "관리자 키가 맞지 않습니다"),
+        ({"op": "admin-password", "id": "boss", "record": _rec(escrow=False)}, "admin-password 요청 형식"),
         ({"op": "rotate", "records": {"boss": _rec(escrow=False)}}, "그사이 계정 목록"),
         ({"op": "rotate", "records": {"boss": _rec(escrow=False), "kim": _rec(), "lee": _rec()}}, "그사이 계정 목록"),
     ],
@@ -619,6 +646,33 @@ const admin = await v.openAdminKey(me.key, "boss", f.accounts.boss.admin_key);
 console.log(JSON.stringify({ token: me.token, shown: await v.openEscrow(admin, "hong", f.accounts.hong.escrow) }));
 """, {"file": data, "pw": boss_pw})
     assert step3 == {"token": new, "shown": "Abcd123!"}
+
+    # 관리자 본인 비밀번호 변경: 같은 관리자 키를 새 비밀번호로 감싼다
+    step4 = run_node(NODE_PRELUDE + """
+const v = await mod("vault.js");
+const f = input.file;
+const me = await v.unlock(f, "boss", input.pw);
+const salt = v.newSalt();
+const newKey = await v.passwordKey(f, input.newPw, salt);
+const record = { ...(await v.resealToken(newKey, "boss", salt, me.token)) };
+const admin_key = await v.rewrapAdminKey(me.key, newKey, "boss", f.accounts.boss.admin_key);
+console.log(JSON.stringify({ record, admin_key }));
+""", {"file": data, "pw": boss_pw, "newPw": "New-Boss-9!x"})
+    assert step4["admin_key"]["kid"] == data["accounts"]["boss"]["admin_key"]["kid"]
+    assert _apply(tmp_path, {"op": "admin-password", "id": "boss", **step4})[0]
+    data = accounts.load(tmp_path)
+    assert accounts.decrypt_token("boss", "New-Boss-9!x", data["accounts"]["boss"], FAST_KDF) == new
+    with pytest.raises(UserError):
+        accounts.decrypt_token("boss", boss_pw, data["accounts"]["boss"], FAST_KDF)  # 예전 비밀번호는 안 됨
+    step5 = run_node(NODE_PRELUDE + """
+const v = await mod("vault.js");
+const f = input.file;
+const me = await v.unlock(f, "boss", "New-Boss-9!x");
+const admin = await v.openAdminKey(me.key, "boss", f.accounts.boss.admin_key);
+let old = "ok"; try { await v.unlock(f, "boss", input.pw); } catch { old = "rejected"; }
+console.log(JSON.stringify({ shown: await v.openEscrow(admin, "hong", f.accounts.hong.escrow), old }));
+""", {"file": data, "pw": boss_pw})
+    assert step5 == {"shown": "Abcd123!", "old": "rejected"}
 
 
 @needs_node
