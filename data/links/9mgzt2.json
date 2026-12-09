@@ -1,14 +1,14 @@
 {
   "code": "9mgzt2",
   "name": "[검증용] 공개 검수 1",
-  "destination": "https://example.com/전시/사전등록?행사=KES2027&utm_source=panel#신청",
+  "destination": "https://example.org/제품/소개?v=2&lang=ko#사양",
   "short_url": "https://unionbioai-collab.github.io/q/9mgzt2/",
   "created_at": "2026-12-09T13:26:32+09:00",
-  "updated_at": "2026-12-09T13:26:32+09:00",
+  "updated_at": "2026-12-09T13:28:43+09:00",
   "files": {
     "svg": "1367fece6fc17e56e90b982c04716a6c237d175c7e47a55c55d5b01ce2a054d8",
     "png": "989fb2356000287b1ae3cc06e7606927e1b4370cfc6ce914732e562d6dacb0b8"
   },
   "created_run_id": 48228471803,
-  "last_run_id": 48228471803
+  "last_run_id": 48228723961
 }
