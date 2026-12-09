@@ -16,6 +16,8 @@ _FORBIDDEN_URL_CHARS = re.compile(
 )
 _LABEL = re.compile(r"^(?!-)[a-z0-9\u00a1-\U0010ffff-]{1,63}(?<!-)$")
 CODE_PATTERN = re.compile(f"^[{CODE_ALPHABET}]{{{CODE_LENGTH}}}$")
+_SCHEME = re.compile(r"^https?://", re.I)
+_SCHEME_HELP = "http:// 또는 https://로 시작하는 전체 주소만 사용할 수 있습니다. 예: https://www.example.com/products"
 
 
 def _url_error(cause: str) -> UserError:
@@ -41,6 +43,8 @@ def normalize_destination(raw: str | None) -> str:
         raise _url_error("목적지 주소가 비어 있습니다.")
     if len(url) > MAX_URL_LENGTH:
         raise _url_error(f"주소가 너무 깁니다({len(url)}자). {MAX_URL_LENGTH}자 이하만 사용할 수 있습니다.")
+    if not _SCHEME.match(url):  # 가장 흔한 실수(https:// 빠짐)를 먼저 알려 준다
+        raise _url_error(_SCHEME_HELP)
     bad = _FORBIDDEN_URL_CHARS.search(url)
     if bad:
         raise _url_error(
@@ -52,12 +56,8 @@ def normalize_destination(raw: str | None) -> str:
     except ValueError as exc:  # 예: 대괄호가 짝이 맞지 않는 주소
         raise _url_error(f"주소 형식을 해석할 수 없습니다({exc}).") from None
 
-    scheme = parts.scheme.lower()
-    if scheme not in ("http", "https") or not url[len(parts.scheme):].startswith("://"):
-        raise _url_error(
-            "http:// 또는 https://로 시작하는 전체 주소만 사용할 수 있습니다. "
-            "예: https://www.example.com/products"
-        )
+    if parts.scheme.lower() not in ("http", "https"):
+        raise _url_error(_SCHEME_HELP)
     if "@" in parts.netloc:
         raise _url_error("주소에 사용자 이름이나 비밀번호(@ 앞부분)가 들어 있습니다. 그런 주소는 사용할 수 없습니다.")
 

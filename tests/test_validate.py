@@ -79,3 +79,9 @@ def test_code_accepts_code_or_pasted_short_url(raw):
 def test_code_rejects_bad_format(raw):
     with pytest.raises(UserError):
         normalize_code(raw)
+
+
+def test_missing_scheme_is_reported_before_other_problems():
+    with pytest.raises(UserError) as ei:
+        normalize_destination("www.example.com/페이지 1")
+    assert ei.value.cause.startswith("http:// 또는 https://로 시작하는")
