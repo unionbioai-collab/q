@@ -62,7 +62,7 @@ def test_invalid_urls_are_rejected_with_korean_message(url):
 
 def test_name_normalization():
     assert normalize_name("  2027  KES   패널 A ") == "2027 KES 패널 A"
-    for bad in ("", "   ", "a" * 81, "이름​"):
+    for bad in ("", "   ", "a" * 61, "이름​"):
         with pytest.raises(UserError):
             normalize_name(bad)
 

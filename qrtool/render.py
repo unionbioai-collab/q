@@ -147,9 +147,6 @@ def _link(href: str, text: str) -> str:
     return f'<a href="{esc(href)}">{esc(text)}</a>'
 
 
-NAME_WIDTH = 160  # README 표의 관리명 칸 최소 폭(px)
-
-
 def _sorted(entries: dict[str, Entry]) -> list[Entry]:
     return sorted(entries.values(), key=lambda e: (e.created_at, e.code), reverse=True)
 
@@ -157,17 +154,14 @@ def _sorted(entries: dict[str, Entry]) -> list[Entry]:
 def entry_rows(entries: dict[str, Entry], repo: Repo) -> list[str]:
     rows = []
     for e in _sorted(entries):
-        # 한글은 글자마다 줄바꿈될 수 있어 표가 좁으면 관리명 칸이 한 글자 폭으로 눌린다.
-        # 관리명 칸에 최소 폭을 주고, 짧은 칸은 줄바꿈하지 않게 한다(GitHub가 width·nowrap 속성은 남긴다).
+        # 한글은 글자마다 줄바꿈될 수 있어 칸이 많으면 관리명 칸이 한 글자 폭으로 눌린다.
+        # 그래서 칸을 셋으로 줄이고, 관리명·파일 칸은 줄바꿈하지 않게 한다(GitHub가 nowrap 속성은 남긴다).
+        history = repo.history(f"data/links/{e.code}.json")
         rows.append(
             "<tr>"
-            f'<td width="{NAME_WIDTH}">{esc(e.name)}</td>'
-            f"<td nowrap><code>{esc(e.code)}</code></td>"
-            f"<td>{_link(e.short_url, e.short_url)}</td>"
-            f"<td>{_link(e.destination, e.destination)}</td>"
-            f"<td nowrap>{esc(format_kst(e.updated_at))}</td>"
-            f"<td nowrap>{_link(e.svg_url, 'SVG')} · {_link(e.png_url, 'PNG')}</td>"
-            f"<td nowrap>{_link(repo.history(f'data/links/{e.code}.json'), '이력')}</td>"
+            f"<td nowrap><b>{esc(e.name)}</b><br>코드 <code>{esc(e.code)}</code><br>{esc(format_kst(e.updated_at))}</td>"
+            f"<td>단축주소 {_link(e.short_url, e.short_url)}<br>현재 목적지 {_link(e.destination, e.destination)}</td>"
+            f"<td nowrap>{_link(e.svg_url, 'SVG')} · {_link(e.png_url, 'PNG')}<br>{_link(history, '변경 이력')}</td>"
             "</tr>"
         )
     return rows
@@ -181,8 +175,8 @@ def readme(entries: dict[str, Entry], repo: Repo) -> str:
         table = "\n".join(
             [
                 "<table>",
-                f'<thead><tr><th width="{NAME_WIDTH}">관리명</th><th nowrap>코드</th><th>단축주소 (QR에 담긴 주소)</th>'
-                "<th>현재 목적지</th><th nowrap>최종 변경일</th><th nowrap>QR 파일</th><th nowrap>변경 이력</th></tr></thead>",
+                "<thead><tr><th nowrap>관리명 · 코드 · 최종 변경일</th>"
+                "<th>단축주소(QR에 담긴 주소) · 현재 목적지</th><th nowrap>QR 파일</th></tr></thead>",
                 "<tbody>",
                 *entry_rows(entries, repo),
                 "</tbody>",

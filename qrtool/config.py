@@ -22,7 +22,7 @@ PNG_SCALE = 24  # PNG 한 모듈 = 24px (정수 픽셀)
 PNG_DPI = 300  # 문서에 넣었을 때 기본 크기 약 8cm
 
 MAX_URL_LENGTH = 2000
-MAX_NAME_LENGTH = 80
+MAX_NAME_LENGTH = 60
 
 # 워크플로 파일 이름(README 링크에 사용)
 WORKFLOW_CREATE = "qr-create.yml"
