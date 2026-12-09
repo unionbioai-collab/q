@@ -9,18 +9,18 @@
   "aad_prefix": "qr-admin:v1:",
   "accounts": {
     "bjh": {
-      "salt": "hpGRRi7vcFe7pEdK9QIHkg==",
-      "iv": "G9CY9/4Dp9Sp3Is8",
-      "ct": "ezI8blGQ0gm3JrevOPAyUnfJhDTwcGKWicStSCzePW5L6JDEbwnjBmYrNujTKrS5n85S/Yl6cYJSPVgi0qwOZ9aglmf1lVhCh4ccpvhp+6+XtNjDIwD48bodgqkrDUx2uXeuFyF+frTjhLiWDg==",
       "created_at": "2026-12-09T15:20:11+09:00",
-      "token_expires": "2027-12-08",
       "role": "admin",
+      "updated_at": "2026-12-09T17:13:26+09:00",
+      "salt": "mcyMMI+0u7gcfQAxo9TVWg==",
+      "iv": "RWbRz9UT/GlAsuIL",
+      "ct": "OAEorPbe4V+cJEIL4yGBxM6yrfjGeIs6hszXceFl7ugRWrKXwn2kn2CrlS83fmhr833pc84hQxDXe9fvCeLUiZSsj7FI5BSPaThAXhxtGbchOtIlvhoBAeT3fRN5DFvGvNyS8m1YIsIIcybB1A==",
+      "token_expires": "2027-12-08",
       "admin_key": {
         "kid": "a6e05800217e2905",
-        "iv": "FkKHkoS1f9w0SILZ",
-        "ct": "AohjYb9LU+pkM3Mx9HlsfTVlqNt+T2wGHNa/vnK9gOKo8CwdJsdAKF72rxcXyua6"
-      },
-      "updated_at": "2026-12-09T17:12:35+09:00"
+        "iv": "3nbIPuBCxbVN1II8",
+        "ct": "o/MuzK3QhIRWc5N2auYuu/+30fpibhixhS2IhxIWx9jV/507x59C7Zj3gYQ7D4PU"
+      }
     }
   }
 }
