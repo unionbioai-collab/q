@@ -62,6 +62,7 @@ class MockGitHub:
         self.lock = threading.Lock()  # 실제 Actions처럼 실행은 동시에 들어오지만 각자 git 트랜잭션으로 저장
         self._ids = itertools.count(1001)
         self.dispatch_log: list[dict] = []
+        self.can_dispatch = True  # 시험: 실행 권한 없는 토큰 흉내
         self.force_code: str | None = None  # 시험: 다음 목적지 변경을 없는 코드로 보내 실패를 재현
 
     # ---- 서버 -----------------------------------------------------------------------------
@@ -138,6 +139,11 @@ class MockGitHub:
         rest = path[len(repo):]
         if method == "GET" and rest == "":
             return h._json(200, {"full_name": self.slug, "default_branch": "main"})
+        if method == "GET" and rest == "/actions/workflows":
+            return h._json(200, {"total_count": len(WORKFLOW_TITLES),
+                                 "workflows": [{"path": f".github/workflows/{w}", "name": t} for w, t in WORKFLOW_TITLES.items()]})
+        if method == "GET" and rest == "/contents/data":
+            return h._json(200, [{"type": "dir", "name": "links", "path": "data/links"}])
         m = re.fullmatch(r"/contents/(data/links(?:/[^/]+)?)", rest)
         if method == "GET" and m:
             return self._contents(h, m.group(1))
@@ -189,6 +195,8 @@ class MockGitHub:
     # ---- 워크플로 실행 흉내 ----------------------------------------------------------------
 
     def _dispatch(self, h, workflow, body):
+        if not self.can_dispatch:
+            return h._json(403, {"message": "Resource not accessible by personal access token"})
         if workflow not in WORKFLOW_TITLES or body.get("ref") != "main":
             return h._json(422, {"message": "No ref found or workflow not found"})
         inputs = body.get("inputs") or {}

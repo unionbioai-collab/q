@@ -160,21 +160,29 @@ def check_token_kind(token: str) -> None:
 def verify_token(token: str, repo_slug: str, api_base: str = "https://api.github.com") -> str | None:
     """토큰으로 저장소와 Actions를 읽어 본다. 토큰 만료일(YYYY-MM-DD)을 알면 돌려준다."""
 
-    def get(path: str):
+    def get(path: str, body: dict | None = None):
         req = urllib.request.Request(
             f"{api_base}{path}",
+            method="GET" if body is None else "POST",
+            data=None if body is None else json.dumps(body).encode(),
             headers={
                 "Authorization": f"Bearer {token}",
                 "Accept": "application/vnd.github+json",
                 "X-GitHub-Api-Version": "2022-11-28",
                 "User-Agent": "qrtool-account",
+                **({} if body is None else {"Content-Type": "application/json"}),
             },
         )
-        try:
-            with urllib.request.urlopen(req, timeout=20) as resp:
-                return resp.status, resp.headers
-        except urllib.error.HTTPError as exc:
-            return exc.code, exc.headers
+        last = None
+        for attempt in range(4):  # 연결이 잠깐 끊기면 다시 시도(확인용 요청은 무엇도 실행하지 않으므로 안전)
+            try:
+                with urllib.request.urlopen(req, timeout=20) as resp:
+                    return resp.status, resp.headers
+            except urllib.error.HTTPError as exc:
+                return exc.code, exc.headers
+            except OSError as exc:  # URLError·연결 끊김·시간 초과
+                last = exc
+        raise UserError("GitHub에 연결하지 못했습니다", str(last), "인터넷 연결을 확인하고 다시 실행하세요.")
 
     status, headers = get(f"/repos/{repo_slug}")
     if status != 200:
@@ -185,7 +193,19 @@ def verify_token(token: str, repo_slug: str, api_base: str = "https://api.github
     status, _ = get(f"/repos/{repo_slug}/contents/data")
     if status not in (200, 404):
         raise UserError("토큰에 Contents 읽기 권한이 없습니다", f"HTTP {status}", "토큰 권한에서 Contents를 'Read-only'로 주세요.")
-    raw = (headers or {}).get("github-authentication-token-expiration") if headers else None
+    # 공개 저장소는 권한 없는 토큰으로도 읽기는 되므로, 실행 권한은 '없는 브랜치로 실행 요청'으로 확인한다.
+    # 권한이 있으면 422(브랜치 없음)로 거절되고 아무것도 실행되지 않는다. 권한이 없으면 403/404.
+    status, _ = get(f"/repos/{repo_slug}/actions/workflows/qr-create.yml/dispatches",
+                    {"ref": "refs/heads/__qrtool_token_check__", "inputs": {}})
+    if status in (401, 403, 404):
+        raise UserError(
+            "토큰으로 워크플로를 실행할 수 없습니다",
+            f"HTTP {status} — 저장소 {repo_slug}를 고르지 않았거나 Actions 권한이 'Read and write'가 아닙니다.",
+            "토큰 설정에서 Repository access를 'Only select repositories → q'로, Actions를 'Read and write'로 주세요.",
+        )
+    if status != 422:
+        raise UserError("토큰 실행 권한을 확인하지 못했습니다", f"예상하지 못한 응답 HTTP {status}", "잠시 후 다시 실행하세요.")
+    raw =(headers or {}).get("github-authentication-token-expiration") if headers else None
     if raw:
         m = re.match(r"(\d{4}-\d{2}-\d{2})", raw)
         if m:

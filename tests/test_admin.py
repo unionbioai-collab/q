@@ -435,3 +435,20 @@ def test_admin_flow_through_mock_api(ws):
         assert store.load_all(clone)[made["code"]].destination == dest  # 데이터는 그대로
     finally:
         mock.close()
+
+
+def test_verify_token_checks_dispatch_permission_without_running_anything(ws):
+    from mock_github import MockGitHub
+
+    mock = MockGitHub(slug="local-test/q", token="github_pat_LOCAL", origin=ws.origin, site=ws.site, base_url=ws.base_url)
+    mock.start()
+    try:
+        assert accounts.verify_token("github_pat_LOCAL", "local-test/q", api_base=mock.api_url) is None
+        assert mock.runs == []  # 확인용 요청은 없는 브랜치라 실행되지 않음
+        with pytest.raises(UserError, match="저장소를 열 수 없습니다"):
+            accounts.verify_token("github_pat_WRONG", "local-test/q", api_base=mock.api_url)
+        mock.can_dispatch = False
+        with pytest.raises(UserError, match="워크플로를 실행할 수 없습니다"):
+            accounts.verify_token("github_pat_LOCAL", "local-test/q", api_base=mock.api_url)
+    finally:
+        mock.close()
