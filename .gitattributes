@@ -1,0 +1,4 @@
+* text=auto eol=lf
+# 발급한 QR 원본은 한 바이트도 바뀌면 안 되므로 줄바꿈 변환을 하지 않는다.
+qr/** -text
+*.png binary

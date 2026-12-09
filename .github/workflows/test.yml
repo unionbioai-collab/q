@@ -1,0 +1,35 @@
+# 코드가 바뀔 때 자동 테스트(완료 검수 시나리오 포함). 테스트는 임시 폴더와 로컬 주소만 쓰며 저장소 데이터를 바꾸지 않는다.
+name: 테스트
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "qrtool/**"
+      - "tests/**"
+      - "requirements*.txt"
+      - ".github/workflows/**"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: pytest
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: 도구 설치
+        run: pip install --disable-pip-version-check -r requirements-dev.txt
+
+      - name: 테스트
+        run: python -m pytest -q -rs

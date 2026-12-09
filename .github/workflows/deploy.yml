@@ -1,0 +1,55 @@
+# 사이트 재배포: 배포가 실패했거나 공개 주소가 이상할 때 저장소의 최신 데이터로 다시 배포한다.
+# 관리자가 코드·데이터를 직접 고쳐 main에 푸시한 경우에도 자동 실행된다.
+# (워크플로가 GITHUB_TOKEN으로 커밋한 푸시는 이 워크플로를 다시 시작하지 않는다. 그래서 발급·변경
+#  워크플로는 같은 실행 안에서 직접 배포한다.)
+name: 사이트 재배포
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "data/**"
+      - "qr/**"
+      - "qrtool/**"
+      - "requirements.txt"
+      - ".github/workflows/deploy.yml"
+      - ".github/workflows/pages.yml"
+
+permissions: {}
+
+jobs:
+  sync:
+    name: 데이터 검사·README 목록 맞추기
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: 도구 설치
+        run: pip install --disable-pip-version-check -r requirements.txt
+
+      - name: 데이터 검사 (QR 원본 디코딩 포함)
+        run: python -m qrtool check --decode
+
+      - name: README 목록 맞추기
+        run: python -m qrtool sync
+
+  deploy:
+    name: 공개 사이트 배포
+    needs: sync
+    uses: ./.github/workflows/pages.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write

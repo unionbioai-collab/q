@@ -1,0 +1,90 @@
+# (내부용) 다른 워크플로가 호출하는 공통 배포 작업. 직접 실행하지 않는다.
+# 실행 시점의 main 최신 데이터 전체로 사이트를 빌드하므로, 배포 순서가 뒤바뀌어도 마지막 배포가 최신 상태를 담는다.
+name: 공개 사이트 배포 (내부용)
+
+on:
+  workflow_call:
+    inputs:
+      verify_code:
+        description: 배포 후 공개 주소를 확인할 코드(없으면 생략)
+        type: string
+        required: false
+        default: ""
+
+permissions: {}
+
+jobs:
+  deploy:
+    name: 빌드·배포
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: pages-deploy
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: 도구 설치
+        run: pip install --disable-pip-version-check -r requirements.txt
+
+      - name: Pages 기본 주소 확인
+        id: pages
+        uses: actions/configure-pages@v6
+
+      - name: 사이트 빌드 (저장소의 최신 데이터 전체)
+        env:
+          QR_BASE_URL: ${{ steps.pages.outputs.base_url }}
+        run: python -m qrtool build --out _site
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+      - name: Pages에 배포
+        id: deployment
+        uses: actions/deploy-pages@v5
+
+      - name: 공개 주소 확인
+        if: inputs.verify_code != ''
+        continue-on-error: true
+        env:
+          QR_VERIFY_CODE: ${{ inputs.verify_code }}
+        run: python -m qrtool verify-public
+
+      - name: 배포 결과
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          {
+            echo "## 🚀 공개 사이트 배포 완료"
+            echo
+            echo "사이트 주소: $PAGE_URL"
+            echo
+            echo "휴대폰 브라우저는 페이지를 최대 10분 정도 캐시하므로, 목적지를 바꾼 직후에는 이전 목적지가 잠시 열릴 수 있습니다."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 실패 안내
+        if: failure()
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
+          ## ❌ 공개 사이트 배포 실패
+
+          발급·변경 내용은 저장소에 **이미 저장되어 있습니다**(README 목록에서 확인). 공개 주소에만 아직 반영되지 않았습니다.
+
+          **다시 하는 방법:** 저장소 첫 화면(README)의 **사이트 재배포**를 열고 **Run workflow**를 누르세요. 저장된 최신 데이터 전체로 다시 배포합니다.
+          발급·변경 워크플로를 다시 실행할 필요는 없습니다.
+          EOF
