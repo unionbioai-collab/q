@@ -18,16 +18,10 @@ QR 이미지는 한 번 발급하면 바뀌지 않고, 연결할 웹페이지나
 
 ## QR 목록
 
-총 2개 · 마지막 변경 2026-12-09 13:28 (한국 시간)
+아직 발급한 QR이 없습니다. 위의 **새 QR 발급**으로 시작하세요.
 
 관리명으로 찾을 때는 브라우저 찾기(Ctrl+F)를 쓰세요. **SVG**는 브로셔 편집용, **PNG**는 문서용입니다. 링크를 열고 마우스 오른쪽 버튼 → 다른 이름으로 저장.
 
-<table>
-<thead><tr><th nowrap>관리명 · 코드 · 최종 변경일</th><th>단축주소(QR에 담긴 주소) · 현재 목적지</th><th nowrap>QR 파일</th></tr></thead>
-<tbody>
-<tr><td nowrap><b>[검증용] 공개 검수 2</b><br>코드 <code>g3554h</code><br>2026-12-09 13:26</td><td>단축주소 <a href="https://unionbioai-collab.github.io/q/g3554h/">https://unionbioai-collab.github.io/q/g3554h/</a><br>현재 목적지 <a href="https://example.com/전시/사전등록?행사=KES2027&amp;utm_source=panel#신청">https://example.com/전시/사전등록?행사=KES2027&amp;utm_source=panel#신청</a></td><td nowrap><a href="https://unionbioai-collab.github.io/q/g3554h/qr-g3554h.svg">SVG</a> · <a href="https://unionbioai-collab.github.io/q/g3554h/qr-g3554h.png">PNG</a><br><a href="https://github.com/unionbioai-collab/q/commits/main/data/links/g3554h.json">변경 이력</a></td></tr>
-<tr><td nowrap><b>[검증용] 공개 검수 1</b><br>코드 <code>9mgzt2</code><br>2026-12-09 13:28</td><td>단축주소 <a href="https://unionbioai-collab.github.io/q/9mgzt2/">https://unionbioai-collab.github.io/q/9mgzt2/</a><br>현재 목적지 <a href="https://example.org/제품/소개?v=2&amp;lang=ko#사양">https://example.org/제품/소개?v=2&amp;lang=ko#사양</a></td><td nowrap><a href="https://unionbioai-collab.github.io/q/9mgzt2/qr-9mgzt2.svg">SVG</a> · <a href="https://unionbioai-collab.github.io/q/9mgzt2/qr-9mgzt2.png">PNG</a><br><a href="https://github.com/unionbioai-collab/q/commits/main/data/links/9mgzt2.json">변경 이력</a></td></tr>
-</tbody>
-</table>
+
 
 <!-- 이 파일은 data/links/의 데이터로 자동 생성됩니다. 직접 고치지 마세요. -->
